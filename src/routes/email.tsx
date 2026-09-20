@@ -203,6 +203,10 @@ function EmailPage() {
     onSuccess: () => {
       setSaved(true);
       invalidate();
+      void logAudit("saved", {
+        item: draft?.subject || "Email draft",
+        detail: "Saved to the workspace after review.",
+      });
       toast.success("Draft saved to your workspace");
     },
     onError: (e: Error) => toast.error("Could not save the draft", { description: e.message }),
