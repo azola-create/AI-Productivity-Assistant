@@ -351,6 +351,10 @@ function EmailPage() {
                     title={reviewed ? undefined : gateHint}
                     onClick={() => {
                       void navigator.clipboard.writeText(fullText);
+                      void logAudit("sent", {
+                        item: draft.subject || "Email draft",
+                        detail: "Copied to send, with the AI disclaimer appended to the body.",
+                      });
                       toast.success("Email copied", { description: "Ready to send." });
                     }}
                   >
@@ -361,9 +365,32 @@ function EmailPage() {
                     variant="outline"
                     disabled={!reviewed}
                     title={reviewed ? undefined : gateHint}
-                    onClick={() =>
-                      void exportPdf(draft.subject || "Email draft", [{ body: draftToText(draft) }])
-                    }
+                    onClick={() => {
+                      window.location.href = `mailto:?subject=${encodeURIComponent(
+                        draft.subject || "",
+                      )}&body=${encodeURIComponent(`${draftToText(draft)}\n\n---\n${AI_DISCLAIMER}`)}`;
+                      void logAudit("sent", {
+                        item: draft.subject || "Email draft",
+                        detail: "Opened in the mail app, with the AI disclaimer appended to the body.",
+                      });
+                    }}
+                  >
+                    <Mail className="mr-2 size-4" /> Open in mail app
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!reviewed}
+                    title={reviewed ? undefined : gateHint}
+                    onClick={() => {
+                      void exportPdf(draft.subject || "Email draft", [
+                        { body: `${draftToText(draft)}\n\n${AI_DISCLAIMER}` },
+                      ]);
+                      void logAudit("exported", {
+                        item: draft.subject || "Email draft",
+                        detail: "Exported as PDF.",
+                      });
+                    }}
                   >
                     <FileDown className="mr-2 size-4" /> PDF
                   </Button>
@@ -372,9 +399,15 @@ function EmailPage() {
                     variant="outline"
                     disabled={!reviewed}
                     title={reviewed ? undefined : gateHint}
-                    onClick={() =>
-                      void exportDocx(draft.subject || "Email draft", [{ body: draftToText(draft) }])
-                    }
+                    onClick={() => {
+                      void exportDocx(draft.subject || "Email draft", [
+                        { body: `${draftToText(draft)}\n\n${AI_DISCLAIMER}` },
+                      ]);
+                      void logAudit("exported", {
+                        item: draft.subject || "Email draft",
+                        detail: "Exported as Word document.",
+                      });
+                    }}
                   >
                     <FileDown className="mr-2 size-4" /> Word
                   </Button>
