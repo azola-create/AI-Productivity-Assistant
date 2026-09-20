@@ -5,7 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, FileDown, Loader2, Mail, Maximize2, Minimize2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/app-shell";
-import { AiNotice, AssumptionsCard, ReadAloud, ReviewGate } from "@/components/ai-output";
+import {
+  AiNotice,
+  AssumptionsCard,
+  AuditTrail,
+  ReadAloud,
+  RegenerationHistory,
+  ReviewGate,
+  type RegenVersion,
+} from "@/components/ai-output";
 import { EmptyState, ErrorState, LoadingLines } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +22,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { draftEmail, type EmailDraft } from "@/lib/ai.functions";
+import { useAuditEvents, useAuditLog } from "@/lib/audit";
+import { summariseChanges } from "@/lib/diff";
 import { AI_DISCLAIMER, exportDocx, exportPdf } from "@/lib/export";
 import { takeEmailPrefill } from "@/lib/handoff";
 import { useInvalidateWorkspace } from "@/lib/queries";
@@ -41,10 +51,18 @@ const TONES = ["Professional", "Friendly", "Direct", "Diplomatic", "Formal"];
 const draftToText = (d: EmailDraft) =>
   [d.greeting, d.body, d.callToAction, d.signature].filter((p) => p && p.trim()).join("\n\n");
 
+const snapshotOf = (d: EmailDraft) => ({
+  Subject: d.subject,
+  Body: draftToText(d),
+});
+
 function EmailPage() {
   const { user, profile } = useAuth();
   const invalidate = useInvalidateWorkspace();
   const generate = useServerFn(draftEmail);
+  const logAudit = useAuditLog("email");
+  const auditQ = useAuditEvents("email");
+
 
   const [form, setForm] = useState({
     audience: "",
@@ -56,6 +74,8 @@ function EmailPage() {
   const [draft, setDraft] = useState<EmailDraft | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [edited, setEdited] = useState(false);
+  const [versions, setVersions] = useState<RegenVersion[]>([]);
   const previous = useRef<EmailDraft | null>(null);
 
   // Any change to the draft invalidates the review confirmation.
@@ -63,6 +83,23 @@ function EmailPage() {
     setDraft(next);
     setReviewed(false);
     setSaved(false);
+    if (!edited) {
+      setEdited(true);
+      void logAudit("edited", {
+        item: next.subject || "Email draft",
+        detail: "Manual edits made to the AI email draft.",
+      });
+    }
+  }
+
+  function confirmReview(v: boolean) {
+    setReviewed(v);
+    if (v) {
+      void logAudit("reviewed", {
+        item: draft?.subject || "Email draft",
+        detail: "Confirmed the draft was reviewed and edited.",
+      });
+    }
   }
 
   // Prefill from a reviewed meeting hand-off.
@@ -97,6 +134,37 @@ function EmailPage() {
       setDraft(result);
       setReviewed(false);
       setSaved(false);
+      setEdited(false);
+
+      if (snapshot) {
+        setVersions((v) => [
+          {
+            id: `${Date.now()}`,
+            label:
+              mode === "shorten"
+                ? `Shortened (v${v.length + 1})`
+                : mode === "expand"
+                  ? `Expanded (v${v.length + 1})`
+                  : `Regeneration ${v.length + 1}`,
+            at: new Date().toISOString(),
+            changes: summariseChanges(snapshotOf(snapshot), snapshotOf(result)),
+            restore: () => {
+              restore(snapshot);
+              toast("Previous draft restored");
+            },
+          },
+          ...v,
+        ]);
+      }
+
+      void logAudit(mode === "generate" ? "generated" : "regenerated", {
+        item: result.subject || "Email draft",
+        detail:
+          mode === "generate"
+            ? "Drafted from the audience, objective and tone."
+            : `Rewrite mode: ${mode}. Used the manager's current edits as context.`,
+      });
+
       if (mode === "generate") {
         toast.success("Draft ready", { description: "Review and edit it before you save or send." });
       } else {
@@ -135,6 +203,10 @@ function EmailPage() {
     onSuccess: () => {
       setSaved(true);
       invalidate();
+      void logAudit("saved", {
+        item: draft?.subject || "Email draft",
+        detail: "Saved to the workspace after review.",
+      });
       toast.success("Draft saved to your workspace");
     },
     onError: (e: Error) => toast.error("Could not save the draft", { description: e.message }),
@@ -279,6 +351,10 @@ function EmailPage() {
                     title={reviewed ? undefined : gateHint}
                     onClick={() => {
                       void navigator.clipboard.writeText(fullText);
+                      void logAudit("sent", {
+                        item: draft.subject || "Email draft",
+                        detail: "Copied to send, with the AI disclaimer appended to the body.",
+                      });
                       toast.success("Email copied", { description: "Ready to send." });
                     }}
                   >
@@ -289,9 +365,32 @@ function EmailPage() {
                     variant="outline"
                     disabled={!reviewed}
                     title={reviewed ? undefined : gateHint}
-                    onClick={() =>
-                      void exportPdf(draft.subject || "Email draft", [{ body: draftToText(draft) }])
-                    }
+                    onClick={() => {
+                      window.location.href = `mailto:?subject=${encodeURIComponent(
+                        draft.subject || "",
+                      )}&body=${encodeURIComponent(`${draftToText(draft)}\n\n---\n${AI_DISCLAIMER}`)}`;
+                      void logAudit("sent", {
+                        item: draft.subject || "Email draft",
+                        detail: "Opened in the mail app, with the AI disclaimer appended to the body.",
+                      });
+                    }}
+                  >
+                    <Mail className="mr-2 size-4" /> Open in mail app
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!reviewed}
+                    title={reviewed ? undefined : gateHint}
+                    onClick={() => {
+                      void exportPdf(draft.subject || "Email draft", [
+                        { body: `${draftToText(draft)}\n\n${AI_DISCLAIMER}` },
+                      ]);
+                      void logAudit("exported", {
+                        item: draft.subject || "Email draft",
+                        detail: "Exported as PDF.",
+                      });
+                    }}
                   >
                     <FileDown className="mr-2 size-4" /> PDF
                   </Button>
@@ -300,9 +399,15 @@ function EmailPage() {
                     variant="outline"
                     disabled={!reviewed}
                     title={reviewed ? undefined : gateHint}
-                    onClick={() =>
-                      void exportDocx(draft.subject || "Email draft", [{ body: draftToText(draft) }])
-                    }
+                    onClick={() => {
+                      void exportDocx(draft.subject || "Email draft", [
+                        { body: `${draftToText(draft)}\n\n${AI_DISCLAIMER}` },
+                      ]);
+                      void logAudit("exported", {
+                        item: draft.subject || "Email draft",
+                        detail: "Exported as Word document.",
+                      });
+                    }}
                   >
                     <FileDown className="mr-2 size-4" /> Word
                   </Button>
@@ -344,14 +449,22 @@ function EmailPage() {
               <ReviewGate
                 id="email-review-gate"
                 checked={reviewed}
-                onChange={setReviewed}
+                onChange={confirmReview}
                 hint="Required before you can save, copy to send, or export this draft."
               />
+              <RegenerationHistory versions={versions} />
               <AiNotice />
             </>
           )}
         </div>
       </div>
+
+      <AuditTrail
+        className="mt-6"
+        title="Email audit trail"
+        events={auditQ.data ?? []}
+        isLoading={auditQ.isLoading}
+      />
     </AppLayout>
   );
 }
