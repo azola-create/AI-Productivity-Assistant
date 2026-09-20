@@ -55,6 +55,9 @@ function EmailPage() {
   const { user, profile } = useAuth();
   const invalidate = useInvalidateWorkspace();
   const generate = useServerFn(draftEmail);
+  const logAudit = useAuditLog("email");
+  const auditQ = useAuditEvents("email");
+
 
   const [form, setForm] = useState({
     audience: "",
@@ -66,6 +69,8 @@ function EmailPage() {
   const [draft, setDraft] = useState<EmailDraft | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [edited, setEdited] = useState(false);
+  const [versions, setVersions] = useState<RegenVersion[]>([]);
   const previous = useRef<EmailDraft | null>(null);
 
   // Any change to the draft invalidates the review confirmation.
@@ -73,6 +78,23 @@ function EmailPage() {
     setDraft(next);
     setReviewed(false);
     setSaved(false);
+    if (!edited) {
+      setEdited(true);
+      void logAudit("edited", {
+        item: next.subject || "Email draft",
+        detail: "Manual edits made to the AI email draft.",
+      });
+    }
+  }
+
+  function confirmReview(v: boolean) {
+    setReviewed(v);
+    if (v) {
+      void logAudit("reviewed", {
+        item: draft?.subject || "Email draft",
+        detail: "Confirmed the draft was reviewed and edited.",
+      });
+    }
   }
 
   // Prefill from a reviewed meeting hand-off.
