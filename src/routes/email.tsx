@@ -449,14 +449,22 @@ function EmailPage() {
               <ReviewGate
                 id="email-review-gate"
                 checked={reviewed}
-                onChange={setReviewed}
+                onChange={confirmReview}
                 hint="Required before you can save, copy to send, or export this draft."
               />
+              <RegenerationHistory versions={versions} />
               <AiNotice />
             </>
           )}
         </div>
       </div>
+
+      <AuditTrail
+        className="mt-6"
+        title="Email audit trail"
+        events={auditQ.data ?? []}
+        isLoading={auditQ.isLoading}
+      />
     </AppLayout>
   );
 }
