@@ -5,7 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, FileDown, Loader2, Mail, Maximize2, Minimize2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppLayout } from "@/components/app-shell";
-import { AiNotice, AssumptionsCard, ReadAloud, ReviewGate } from "@/components/ai-output";
+import {
+  AiNotice,
+  AssumptionsCard,
+  AuditTrail,
+  ReadAloud,
+  RegenerationHistory,
+  ReviewGate,
+  type RegenVersion,
+} from "@/components/ai-output";
 import { EmptyState, ErrorState, LoadingLines } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +22,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { draftEmail, type EmailDraft } from "@/lib/ai.functions";
+import { useAuditEvents, useAuditLog } from "@/lib/audit";
+import { summariseChanges } from "@/lib/diff";
 import { AI_DISCLAIMER, exportDocx, exportPdf } from "@/lib/export";
 import { takeEmailPrefill } from "@/lib/handoff";
 import { useInvalidateWorkspace } from "@/lib/queries";
