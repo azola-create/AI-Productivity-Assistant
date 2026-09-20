@@ -51,6 +51,11 @@ const TONES = ["Professional", "Friendly", "Direct", "Diplomatic", "Formal"];
 const draftToText = (d: EmailDraft) =>
   [d.greeting, d.body, d.callToAction, d.signature].filter((p) => p && p.trim()).join("\n\n");
 
+const snapshotOf = (d: EmailDraft) => ({
+  Subject: d.subject,
+  Body: draftToText(d),
+});
+
 function EmailPage() {
   const { user, profile } = useAuth();
   const invalidate = useInvalidateWorkspace();
@@ -129,6 +134,37 @@ function EmailPage() {
       setDraft(result);
       setReviewed(false);
       setSaved(false);
+      setEdited(false);
+
+      if (snapshot) {
+        setVersions((v) => [
+          {
+            id: `${Date.now()}`,
+            label:
+              mode === "shorten"
+                ? `Shortened (v${v.length + 1})`
+                : mode === "expand"
+                  ? `Expanded (v${v.length + 1})`
+                  : `Regeneration ${v.length + 1}`,
+            at: new Date().toISOString(),
+            changes: summariseChanges(snapshotOf(snapshot), snapshotOf(result)),
+            restore: () => {
+              restore(snapshot);
+              toast("Previous draft restored");
+            },
+          },
+          ...v,
+        ]);
+      }
+
+      void logAudit(mode === "generate" ? "generated" : "regenerated", {
+        item: result.subject || "Email draft",
+        detail:
+          mode === "generate"
+            ? "Drafted from the audience, objective and tone."
+            : `Rewrite mode: ${mode}. Used the manager's current edits as context.`,
+      });
+
       if (mode === "generate") {
         toast.success("Draft ready", { description: "Review and edit it before you save or send." });
       } else {
