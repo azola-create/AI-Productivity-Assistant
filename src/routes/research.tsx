@@ -159,7 +159,11 @@ function ResearchPage() {
     onSuccess: (id) => {
       setSaved(true);
       invalidate();
-      void logAudit("saved", { item: output?.title, itemId: id, detail: "Saved to the workspace after review." });
+      void logAudit("saved", {
+        item: output?.title ?? "Research analysis",
+        itemId: id,
+        detail: "Saved to the workspace after review.",
+      });
       toast.success("Analysis saved", {
         description: output?.title,
         action: {
